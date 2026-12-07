@@ -1,0 +1,20 @@
+{
+  // Cấu hình Cloudflare Worker cho web công nợ (cùng kiểu với web nhân sự)
+  "name": "web-cong-no",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  // Kho dữ liệu D1. Chưa có database_id: lần build đầu tiên Cloudflare tự tạo D1 tên "congno-anduoc"
+  // và gắn vào Worker. Nếu muốn dùng D1 đã tạo sẵn, thêm dòng "database_id": "..." vào đây.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "congno-anduoc"
+    }
+  ],
+  "observability": { "enabled": true }
+}

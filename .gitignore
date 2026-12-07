@@ -1,0 +1,8 @@
+# Dữ liệu thật (công nợ, sao kê) – KHÔNG đưa lên GitHub
+*.sql
+!schema.sql
+*.xlsx
+xem-thu-*.html
+.wrangler/
+node_modules/
+.dev.vars
