@@ -244,17 +244,19 @@ const demoSave = () => store.set(DEMO_KEY, DB);
 const nextId = list => Math.max(0,...list.map(x=>x.id))+1;
 /* Mã truy cập (APP_KEY) – giống web nhân sự: lần đầu mở trang sẽ hỏi, lưu lại trên trình duyệt */
 let APP_KEY = localStorage.getItem("cn_key") || "";
-function apiFetch(u, o = {}){ o.headers = {...(o.headers||{}), "X-App-Key": APP_KEY}; return fetch(u, o); }
+async function apiFetch(u, o = {}){
+  for(;;){
+    const r = await fetch(u, {...o, headers: {...(o.headers||{}), "X-App-Key": APP_KEY}});
+    if(r.status !== 401) return r;
+    const k = prompt(APP_KEY ? "Mã truy cập không đúng, nhập lại (đúng mã APP_KEY đã đặt trên Cloudflare):" : "Nhập mã truy cập của web công nợ:");
+    if(!k) return r;
+    APP_KEY = k.trim(); localStorage.setItem("cn_key", APP_KEY);
+  }
+}
 const api = {
   async load(){
     try{
-      let r = await apiFetch("/api/data",{cache:"no-store"});
-      while(r.status===401){
-        const k = prompt(APP_KEY ? "Mã truy cập không đúng, nhập lại:" : "Nhập mã truy cập của web công nợ:");
-        if(!k) throw new Error("Chưa nhập mã truy cập");
-        APP_KEY = k.trim(); localStorage.setItem("cn_key", APP_KEY);
-        r = await apiFetch("/api/data",{cache:"no-store"});
-      }
+      const r = await apiFetch("/api/data",{cache:"no-store"});
       const ct = r.headers.get("content-type")||"";
       if(!r.ok || !ct.includes("json")) throw new Error((await r.text()).slice(0,200));
       DB = {...EMPTY(), ...(await r.json())}; DEMO = false;
