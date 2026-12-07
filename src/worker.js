@@ -68,6 +68,36 @@ async function ensureSchema(db) {
   schemaReady = true;
 }
 
+// Tách file .sql thành từng lệnh (bỏ qua dấu ; nằm trong chuỗi '...')
+function splitSql(text) {
+  const out = []; let cur = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { cur += c; if (c === "'") { if (text[i + 1] === "'") { cur += "'"; i++; } else q = false; } continue; }
+    if (c === "'") { q = true; cur += c; continue; }
+    if (c === "-" && text[i + 1] === "-") { while (i < text.length && text[i] !== "\n") i++; cur += "\n"; continue; }
+    if (c === ";") { if (cur.trim()) out.push(cur.trim()); cur = ""; continue; }
+    cur += c;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+// POST /api/import: nạp file du-lieu-ncc.sql 1 lần khi kho còn trống. Chỉ nhận lệnh INSERT vào các bảng của web.
+async function importSql(request, env, db) {
+  if (!env.APP_KEY) return json({ error: "Cần đặt mã APP_KEY trên Cloudflare trước khi nạp dữ liệu." }, 400);
+  const c = await db.prepare("SELECT (SELECT COUNT(*) FROM suppliers)+(SELECT COUNT(*) FROM customers)+(SELECT COUNT(*) FROM invoices)+(SELECT COUNT(*) FROM sales) AS n").first();
+  if (c && c.n > 0) return json({ error: "Kho đã có dữ liệu, không nạp lại để tránh trùng." }, 400);
+  const stmts = splitSql(await request.text());
+  const ok = new Set(READ);
+  for (const st of stmts) {
+    const m = st.match(/^INSERT\s+INTO\s+([a-z_]+)\s*\(/i);
+    if (!m || !ok.has(m[1])) return json({ error: "File có lệnh không hợp lệ: " + st.slice(0, 80) }, 400);
+  }
+  if (!stmts.length) return json({ error: "File trống" }, 400);
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50).map((x) => db.prepare(x)));
+  return json({ ok: true, count: stmts.length });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -85,6 +115,7 @@ export default {
 
 
   try {
+    if (path[0] === "import" && method === "POST") return await importSql(request, env, db);
     if (path[0] === "data" && method === "GET") {
       const out = {};
       for (const t of READ) out[t] = (await db.prepare(`SELECT * FROM ${t} ORDER BY id`).all()).results;

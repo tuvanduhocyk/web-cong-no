@@ -146,6 +146,8 @@
   <div class="zoom noprint" title="Cỡ hiển thị của trang (web tự nhớ cho lần sau)">Cỡ hiển thị
     <button type="button" data-z="0.75">75%</button><button type="button" data-z="0.9">90%</button><button type="button" data-z="1">100%</button></div>
 </header>
+<div id="napdl" style="display:none;background:#e8f1ff;color:#123d7a;padding:10px 24px;font-size:14px">Kho dữ liệu chung đang <b>trống</b>. Bấm để chọn file <b>du-lieu-ncc.sql</b> (trong thư mục D:\web công nợ) và nạp vào web – chỉ cần làm 1 lần:
+  <input type="file" id="napfile" onchange="napDuLieu(this)" accept=".sql,text/plain" style="margin-left:8px"> <span id="napmsg"></span></div>
 <div id="demo">Đang ở <b>chế độ xem thử</b> (chưa kết nối cơ sở dữ liệu D1) – dữ liệu chỉ lưu trên trình duyệt này. Khi đưa lên Cloudflare và gắn D1, dữ liệu sẽ dùng chung cho mọi máy.</div>
 <nav id="tabs">
   <button data-t="sum" class="on">Tổng hợp</button>
@@ -261,6 +263,7 @@ const api = {
       DB = {...EMPTY(), ...(store.get(DEMO_KEY) || demoSeed())};
     }
     $("#demo").style.display = DEMO ? "block" : "none";
+    $("#napdl").style.display = (!DEMO && !DB.suppliers.length && !DB.customers.length && !DB.sales.length && !DB.invoices.length) ? "block" : "none";
   },
   async save(t,obj){
     if(DEMO){
@@ -1512,6 +1515,16 @@ function bindView(){
 }
 
 api.load().then(render);
+
+async function napDuLieu(inp){
+  if (!inp.files[0]) return;
+  const msg = document.getElementById("napmsg"); msg.textContent = "Đang nạp...";
+  try {
+    const r = await apiFetch("/api/import", {method:"POST", headers:{"content-type":"text/plain; charset=utf-8"}, body: await inp.files[0].text()});
+    const d = await r.json(); if (!r.ok) throw new Error(d.error || "Lỗi nạp dữ liệu");
+    msg.textContent = "Đã nạp " + d.count + " dòng. Đang tải lại..."; setTimeout(() => location.reload(), 800);
+  } catch (err) { msg.textContent = "❌ " + err.message; inp.value = ""; }
+}
 </script>
 <!-- ===== MÁY TÍNH NHỎ ===== -->
 <style>
