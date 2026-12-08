@@ -155,6 +155,11 @@ const MIGRATIONS = [
       "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-06-02','UNC00146','KIMTHONG','tt',NULL,id,9555000,'NH: Thanh toán tiền hàng cho CÔNG TY CỔ PHẦN KIM THÔNG hóa đơn 619, 914, 1028, 1141' FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1141' AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id=invoices.id)",
       "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-08-12','UNC00252','KIMTHONG','tt',NULL,id,107835000,'NH: Thanh toán tiền hàng cho CÔNG TY CỔ PHẦN KIM THÔNG hóa đơn 1348' FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1348' AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id=invoices.id)"
     ] },
+  { id: "2026-12-08-po12-them-rev", stmts: [
+      "UPDATE orders SET amount=896730000, note=REPLACE(REPLACE(note,'hạn cọc 07/12/2026 (321.985.000)','hạn cọc 07/12/2026 (448.365.000) · thêm 71 bóng Rev (R7R) theo bảng nợ KNK đến PO12'),' · Đã cọc 448.365.000 (gồm 126.380.000 cọc R7R chuyển từ PO10/PO11)',' · Đã cọc 448.365.000 = 50% của 896.730.000') WHERE po_no='KNK PO12' AND amount=643970000",
+      "INSERT INTO order_lines (order_id,product_code,qty,price) SELECT id,'REV',71,3560000 FROM orders WHERE po_no='KNK PO12' AND NOT EXISTS (SELECT 1 FROM order_lines l WHERE l.order_id=orders.id AND l.product_code='REV')",
+      "UPDATE payments SET note='Cọc 50% KNK PO12 (896.730.000, gồm 71 bóng Rev = 252.760.000) · ngày và số chứng từ tạm, sửa lại theo sao kê' WHERE supplier_code='KTMED' AND type='coc' AND amount=448365000 AND po_no='KNK PO12' AND note LIKE 'Cọc KNK dồn hết vào PO12%'"
+    ] },
 ];
 let migDone = false;
 async function runMigrations(db) {
