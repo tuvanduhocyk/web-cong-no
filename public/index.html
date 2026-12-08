@@ -654,7 +654,7 @@ function render(){
   { const h=document.getElementById("apptitle"); if(h) h.textContent = MODE==="ar" ? "Theo dõi công nợ phải thu khách hàng" : "Theo dõi công nợ nhà cung cấp"; const u=document.getElementById("appsub"); if(u) u.textContent = MODE==="ar" ? "Hóa đơn bán · hạn thanh toán · tiền đã thu · tuổi nợ" : "Cọc theo đơn đặt hàng · trừ cọc vào hóa đơn · thanh toán phần còn lại"; }
   const v=$("#view");
   v.innerHTML = ({sum:viewSum,orders:viewOrders,invoices:viewInvoices,payments:viewPayments,products:viewProducts,receipts:viewReceipts,ar_sum:viewArSum,ar_sales:viewArSales,ar_cols:viewArCols,ar_cust:viewArCust,ar_stmt:viewArStmt,ar_rep:viewArRep,ar_contracts:viewArContracts,suppliers:viewSuppliers,stmt:viewStmt})[TAB]();
-  setupResize(); setupColFilters(); bindView();
+  setupResize(); setupColFilters(); bindView(); addExportButton();
 }
 
 function viewSum(){
@@ -1178,6 +1178,148 @@ async function repSaveAll(){
   }
   toast(k?`Đã chốt kỳ đến ${vnDate(REP.to)} (${k} dòng mới)`:"Kỳ này đã được lưu đầy đủ"); render();
 }
+
+/* ===== XUẤT EXCEL MỌI TRANG (có công thức) =====
+   Lấy đúng các bảng đang hiện trên trang (đã lọc), mỗi bảng 1 sheet.
+   Cột tiền/số lượng ghi dạng số; dòng TỔNG dùng SUBTOTAL (lọc trong Excel vẫn cộng đúng);
+   các cột tính được (còn nợ, còn phải cọc, số dư lũy kế...) ghi bằng công thức nếu khớp đúng số trên web. */
+const XL_FORMULAS = [
+  // [cột kết quả (bắt đầu bằng), [[dấu, cột], ...]]
+  ["Phải trả sau cọc", [[1,"Giá trị HĐ"],[-1,"Cọc được trừ"]]],
+  ["Còn nợ", [[1,"Phải trả sau cọc"],[-1,"Đã thanh toán"]]],
+  ["Còn nợ", [[1,"Giá trị HĐ"],[-1,"Đã thanh toán"]]],
+  ["Còn phải thu", [[1,"Giá trị HĐ"],[-1,"Đã thu"]]],
+  ["Còn phải thu", [[1,"Giá trị viện đã dùng"],[-1,"Đã thu"]]],
+  ["Còn phải cọc", [[1,"Phải cọc"],[-1,"Đã cọc"]]],
+  ["Cọc chưa trừ", [[1,"Đã cọc"],[-1,"Đã trừ vào HĐ"]]],
+  ["SL còn lại", [[1,"SL đặt"],[-1,"SL đã xuất HĐ"]]],
+  ["SL còn lại", [[1,"SL trúng thầu"],[-1,"Đã xuất HĐ"]]],
+  ["Số dư phải trả đến", [[1,"HĐ còn nợ"],[-1,"Cọc chưa trừ"]]],
+  ["Còn lại sau bù trừ", [[1,"Số dư phải thu"],[-1,"Phải trả lại"]]],
+  ["Nợ cuối kỳ", [[1,"Nợ đầu kỳ"],[1,"HĐ mới"],[-1,"Đã thu tuần 1"],[-1,"Đã thu tuần 2"]]],
+  ["Giá trị đã xuất", [[0,"Đơn giá trúng thầu"],[0,"Đã xuất HĐ"]]],   // 0 = nhân
+];
+function xlCellText(td){
+  const sel=td.querySelector("select"); if(sel&&td.tagName==="TD") return (sel.selectedOptions[0]?sel.selectedOptions[0].textContent:"").trim();
+  const c=td.cloneNode(true);
+  c.querySelectorAll("button,.noprint,datalist").forEach(e=>e.remove());
+  c.querySelectorAll("select").forEach(s=>{ const src=[...td.querySelectorAll("select")][[...c.querySelectorAll("select")].indexOf(s)]; s.replaceWith((src&&src.selectedOptions[0]?src.selectedOptions[0].textContent:"")); });
+  c.querySelectorAll("input,textarea").forEach((e,i)=>{ const src=[...td.querySelectorAll("input,textarea")][i]; e.replaceWith(src?src.value:""); });
+  c.querySelectorAll("br").forEach(b=>b.replaceWith("\n"));
+  c.querySelectorAll("div,p,li,small,.mini").forEach(d=>d.prepend("\n"));
+  return c.textContent.replace(/[ \t ]+/g," ").replace(/ *\n */g,"\n").replace(/\n+/g,"\n").trim();
+}
+const xlNum = s => { s=String(s).trim(); if(s==="-"||s==="–") return 0; const pm=s.match(/^\((.+)\)$/); if(pm){ const n=xlNum(pm[1]); return n===null?null:-n; } if(/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)||/^-?\d+(,\d+)?$/.test(s)) return Number(s.replace(/\./g,"").replace(",",".")); return null; };
+const XL_IDCOL = /^(Mã|Số HĐ$|Số ĐĐH|Số chứng từ|Ký hiệu|Hợp đồng|Mã số thuế|Số lô|Chứng từ|Mã phiếu|STT)/i;
+function xlColRef(i){let s="";i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26);}return s;}
+function xlTables(){
+  const tabName=(document.querySelector(`#tabs button[data-t="${TAB}"]`)||{}).textContent||"Trang";
+  const out=[];
+  document.querySelectorAll("#view table").forEach((tb,ti)=>{
+    if(!tb.tHead||!tb.tHead.rows.length) return;
+    const hcells=[...tb.tHead.rows[0].cells];
+    const keep=hcells.map((th,i)=>xlCellText(th)!=="" ? i : -1).filter(i=>i>=0);
+    if(!keep.length) return;
+    const header=keep.map(i=>xlCellText(hcells[i]).replace(/\n/g," "));
+    const raw=[];
+    for(const body of tb.tBodies) for(const tr of body.rows){
+      if(tr.style.display==="none"||tr.hidden) continue;
+      if(tr.cells.length<hcells.length){ const t=xlCellText(tr); if(t) raw.push({grp:t}); continue; }
+      raw.push({cells:keep.map(i=>xlCellText(tr.cells[i]))});
+    }
+    if(!raw.some(r=>r.cells)) return;
+    // cột số
+    const isNum=header.map((h,c)=>{ if(XL_IDCOL.test(h)) return false; const vs=raw.filter(r=>r.cells).map(r=>r.cells[c]).filter(v=>v!==""); if(!vs.length) return false; return vs.every(v=>xlNum(v)!==null) && (vs.some(v=>/\d\.\d{3}/.test(v)) || vs.every(v=>v==="-"||v==="–") || /^(SL|Số ngày|Số HĐ nợ|Tổng SL|Hạn TT \(ngày\))/i.test(h)); });
+    // tiêu đề bảng: h3/h2 gần nhất phía trên
+    let title=tabName, el=tb; for(let k=0;k<12&&el;k++){ el=el.previousElementSibling||el.parentElement; if(el&&/^H[23]$/.test(el.tagName)){ title=el.textContent.replace(/\s+/g," ").trim(); break; } }
+    out.push({tb,header,raw,isNum,title,hasFoot:!!tb.tFoot,name:(tabName+(ti?" "+(ti+1):"")).slice(0,31)});
+  });
+  return out;
+}
+function xlBuildSheet(t){
+  const H=t.header, nc=H.length, first=3;   // dòng 1 tiêu đề, dòng 2 tên cột, dữ liệu từ dòng 3
+  const rows=[]; let r=first;
+  const dataRows=[];
+  for(const x of t.raw){
+    if(x.grp){ rows.push({grp:x.grp,r}); r++; continue; }
+    const vals=x.cells.map((v,c)=>t.isNum[c]?(v===""?"":xlNum(v)):v);
+    rows.push({vals,r,f:{}}); dataRows.push(rows[rows.length-1]); r++;
+  }
+  const findCol=name=>H.findIndex(h=>h.toLowerCase().startsWith(name.toLowerCase()));
+  const N=v=>typeof v==="number"?v:0;
+  // công thức theo dòng
+  const used=new Set();
+  for(const [res,parts] of XL_FORMULAS){
+    const rc=findCol(res); if(rc<0||!t.isNum[rc]||used.has(rc)) continue;
+    const pc=parts.map(([s,n])=>[s,findCol(n)]); if(pc.some(([s,c])=>c<0||c===rc||!t.isNum[c])) continue;
+    const mult=pc.every(([s])=>s===0);
+    const calc=row=> mult ? pc.reduce((a,[s,c])=>a*N(row.vals[c]),1) : pc.reduce((a,[s,c])=>a+s*N(row.vals[c]),0);
+    if(!dataRows.length||!dataRows.every(row=>row.vals[rc]===""&&calc(row)===0||Math.abs(N(row.vals[rc])-calc(row))<1)) continue;
+    used.add(rc);
+    for(const row of dataRows){ if(row.vals[rc]===""&&calc(row)===0) continue;
+      row.f[rc]= mult ? pc.map(([s,c])=>xlColRef(c)+row.r).join("*") : pc.map(([s,c],i)=>(s<0?"-":(i?"+":""))+xlColRef(c)+row.r).join(""); }
+  }
+  // số dư lũy kế (biên bản đối chiếu): Số dư = dòng trên + tăng − giảm
+  const sd=H.findIndex(h=>/^Số dư phải (trả|thu)$/i.test(h)), tg=findCol("Phát sinh tăng"), gm=findCol("Phát sinh giảm");
+  if(sd>=0&&tg>=0&&gm>=0&&t.isNum[sd]){
+    let ok=true; for(let i=1;i<dataRows.length;i++){ const p=dataRows[i-1],q=dataRows[i]; if(Math.abs(N(p.vals[sd])+N(q.vals[tg])-N(q.vals[gm])-N(q.vals[sd]))>=1){ok=false;break;} }
+    if(ok) for(let i=1;i<dataRows.length;i++){ const p=dataRows[i-1],q=dataRows[i]; if(q.r!==p.r+1) { ok=false; break; } }
+    if(ok) for(let i=1;i<dataRows.length;i++) dataRows[i].f[sd]=`${xlColRef(sd)}${dataRows[i-1].r}+${xlColRef(tg)}${dataRows[i].r}-${xlColRef(gm)}${dataRows[i].r}`;
+  }
+  const last=r-1;
+  let total=null;
+  if(t.hasFoot && dataRows.length && t.isNum.some(Boolean) && !(sd>=0)){
+    const lab=t.isNum.findIndex(v=>!v);
+    total={r, vals:H.map((h,c)=>t.isNum[c]?{f:`SUBTOTAL(9,${xlColRef(c)}${first}:${xlColRef(c)}${last})`,v:dataRows.reduce((a,row)=>a+N(row.vals[c]),0)}:(c===(lab<0?0:lab)?"TỔNG":""))};
+  }
+  return {rows,total,last,nc};
+}
+function xlWorkbook(tables){
+  const x=s=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  const C=xlColRef;
+  const cell=(ref,v,st,f)=>{ if(f) return `<c r="${ref}" s="${st}"><f>${x(f)}</f>${typeof v==="number"?`<v>${v}</v>`:""}</c>`;
+    if(typeof v==="number") return `<c r="${ref}" s="${st}"><v>${v}</v></c>`; if(v===""||v==null) return `<c r="${ref}" s="${st}"/>`;
+    return `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`; };
+  const files=[], names=[], defs=[];
+  tables.forEach((t,si)=>{
+    const S=xlBuildSheet(t); const H=t.header;
+    let xml=`<row r="1" ht="22" customHeight="1">${cell("A1",t.title,4)}</row><row r="2">${H.map((h,i)=>cell(C(i)+"2",h,3)).join("")}</row>`;
+    for(const row of S.rows){
+      if(row.grp){ xml+=`<row r="${row.r}">${cell("A"+row.r,row.grp,6)}${H.slice(1).map((h,i)=>cell(C(i+1)+row.r,"",6)).join("")}</row>`; continue; }
+      xml+=`<row r="${row.r}">${row.vals.map((v,c)=>cell(C(c)+row.r,v,t.isNum[c]?2:1,row.f[c])).join("")}</row>`;
+    }
+    if(S.total) xml+=`<row r="${S.total.r}">${S.total.vals.map((v,c)=>typeof v==="object"?cell(C(c)+S.total.r,v.v,5,v.f):cell(C(c)+S.total.r,v,6)).join("")}</row>`;
+    const widths=H.map((h,c)=>{ const vs=[h,...S.rows.filter(r=>r.vals).map(r=>String(r.vals[c]??""))]; const m=Math.max(...vs.map(v=>Math.max(...String(v).split("\n").map(l=>l.length)))); return Math.min(50,Math.max(8,t.isNum[c]?Math.max(14,m*1.15):m*1.05+2)); });
+    const fref=`A2:${C(H.length-1)}${Math.max(2,S.last)}`;
+    files.push([`xl/worksheets/sheet${si+1}.xml`,`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"${si===0?' tabSelected="1"':""}><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w.toFixed(1)}" customWidth="1"/>`).join("")}</cols><sheetData>${xml}</sheetData><autoFilter ref="${fref}"/><pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/></worksheet>`]);
+    let nm=t.name.replace(/[\\\/\?\*\[\]:]/g,"-").slice(0,31); while(names.includes(nm)) nm=(nm.slice(0,28)+" "+(names.length+1));
+    names.push(nm); defs.push(`<definedName name="_xlnm._FilterDatabase" localSheetId="${si}" hidden="1">'${x(nm)}'!$A$2:$${C(H.length-1)}$${Math.max(2,S.last)}</definedName>`);
+  });
+  const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Times New Roman"/></font><font><b/><sz val="11"/><name val="Times New Roman"/></font><font><b/><sz val="14"/><name val="Times New Roman"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"><color rgb="FF999999"/></left><right style="thin"><color rgb="FF999999"/></right><top style="thin"><color rgb="FF999999"/></top><bottom style="thin"><color rgb="FF999999"/></bottom></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="7"><xf/><xf fontId="0" borderId="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf fontId="0" borderId="1" numFmtId="164" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf fontId="2" applyFont="1"/><xf fontId="1" fillId="2" borderId="1" numFmtId="164" applyFont="1" applyFill="1" applyNumberFormat="1" applyBorder="1"/><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  return zipStore([
+    ["[Content_Types].xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${files.map(f=>`<Override PartName="/${f[0]}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
+    ["_rels/.rels",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${names.map((n,i)=>`<sheet name="${x(n)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets><definedNames>${defs.join("")}</definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`],
+    ["xl/_rels/workbook.xml.rels",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${files.map((f,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="rId${files.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ...files,["xl/styles.xml",styles]]);
+}
+function exportView(){
+  const tables=xlTables();
+  if(!tables.length){ toast("Trang này không có bảng để xuất"); return; }
+  const tabName=(document.querySelector(`#tabs button[data-t="${TAB}"]`)||{}).textContent||"Trang";
+  const plain=s=>s.normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/đ/g,"d").replace(/Đ/g,"D").replace(/[^A-Za-z0-9]+/g,"_").replace(/^_|_$/g,"");
+  const blob=xlWorkbook(tables), d=today();
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`${plain(tabName)}_${d.slice(8,10)}-${d.slice(5,7)}-${d.slice(0,4)}.xlsx`;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+}
+function addExportButton(){
+  const v=$("#view"); if(!v.querySelector("table")) return;
+  const b=document.createElement("button"); b.type="button"; b.className="btn sm o noprint"; b.id="xlsview"; b.textContent="⬇ Xuất Excel"; b.title="Tải các bảng đang hiện trên trang này (theo bộ lọc) ra file Excel, có công thức";
+  b.onclick=exportView;
+  const bar=[...v.children].find(e=>e.classList.contains("bar"));
+  if(bar) bar.appendChild(b); else { const d=document.createElement("div"); d.className="bar noprint"; d.appendChild(b); v.prepend(d); }
+}
+
 /* ---- Xuất Excel .xlsx (tự tạo, không cần thư viện) ---- */
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
 const crc32=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;};
