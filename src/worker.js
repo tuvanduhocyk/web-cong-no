@@ -98,6 +98,80 @@ async function importSql(request, env, db) {
   return json({ ok: true, count: stmts.length });
 }
 
+// Các lần cập nhật dữ liệu theo yêu cầu (chạy 1 lần duy nhất trên kho thật, chỉ khi kho đã có dữ liệu KTM).
+// Mỗi lần ghi dấu vào bảng _migrations để không chạy lại.
+const MIGRATIONS = [
+  { id: "2026-12-08-coc-knk-han-ktm-hd-kimthong", stmts: [
+      "UPDATE invoices SET term_days=30 WHERE supplier_code='KTMED' AND (term_days IS NULL OR term_days<>30)",
+      "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-12-04','3055','KTMED','coc','KNK PO10',NULL,1153385000,'NH: AN DUOC THANH TOAN TIEN COC KNK T10 CHO KTM – đúng 50% của KNK PO10 (2.306.770.000)' WHERE NOT EXISTS (SELECT 1 FROM payments WHERE supplier_code='KTMED' AND type='coc' AND amount=1153385000)",
+      "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-12-04','Cọc KNK PO12','KTMED','coc','KNK PO12',NULL,448365000,'Cọc KNK dồn hết vào PO12: 321.985.000 (50% PO12) + 126.380.000 (cọc 71 cái R7R theo bảng nợ KNK đến PO12) · ngày và số chứng từ tạm, sửa lại theo sao kê' WHERE NOT EXISTS (SELECT 1 FROM payments WHERE supplier_code='KTMED' AND type='coc' AND amount=448365000)",
+      "UPDATE orders SET note=REPLACE(note,'chưa cọc (UNC00451 chỉ là cọc PO tháng 9)','đã cọc 04/12/2026 (GD 3055, 1.153.385.000)') WHERE po_no='KNK PO10'",
+      "UPDATE orders SET note=COALESCE(note,'')||' · Đã cọc 448.365.000 (gồm 126.380.000 cọc R7R chuyển từ PO10/PO11)' WHERE po_no='KNK PO12' AND COALESCE(note,'') NOT LIKE '%448.365.000%'",
+      "UPDATE invoices SET note=REPLACE(REPLACE(note,' · KTM đang thu 50% (trừ vào cọc PO9) – PO10 chưa cọc',' · PO10 đã cọc 04/12'),' – PO10 chưa cọc',' – PO10 đã cọc 04/12') WHERE supplier_code='KTMED' AND note LIKE '%PO10 chưa cọc%'",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '107','2026-12-02','1C26TNK','KTMED','KNK PO9',15000000,30,'3 Thrombuster II – hàng của KNK PO9 (PO9 đặt 5 throm II)' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KTMED' AND inv_no='107')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'throm II',3,5000000 FROM invoices WHERE supplier_code='KTMED' AND inv_no='107' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='throm II')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '109','2026-12-05','1C26TNK','KTMED','KNK PO10',101600000,30,'16 Thrombuster PRO GR – hàng của KNK PO10 (PO10 đặt 46, đã về 30 ở HĐ 92)' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KTMED' AND inv_no='109')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'throm pro',16,6350000 FROM invoices WHERE supplier_code='KTMED' AND inv_no='109' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='throm pro')",
+      "INSERT OR IGNORE INTO products (code,brand,name,price,note) VALUES ('HHK-NL','Kim Thông','Dụng cụ hút huyết khối có nòng hút cực lớn',7644000,'Giá mua từ Dược phẩm Kim Thông (gồm VAT 5%)')",
+      "DELETE FROM payments WHERE supplier_code='KIMTHONG' AND doc_no IN ('UNC00146','UNC00252') AND invoice_id IN (SELECT id FROM invoices WHERE supplier_code='KIMTHONG' AND note LIKE 'Lấy từ UNC%')",
+      "DELETE FROM invoice_lines WHERE invoice_id IN (SELECT id FROM invoices WHERE supplier_code='KIMTHONG' AND note LIKE 'Lấy từ UNC%')",
+      "DELETE FROM invoices WHERE supplier_code='KIMTHONG' AND note LIKE 'Lấy từ UNC%'",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '619','2026-03-12','1C26TKT','KIMTHONG',NULL,28938000,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='619')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'HHK-NL',2,7644000 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='619' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='HHK-NL')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BTDX',30,54600 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='619' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BTDX')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'MANI',30,136500 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='619' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='MANI')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BBB',10,791700 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='619' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BBB')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '914','2026-04-02','1C26TKT','KIMTHONG',NULL,9555000,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='914')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'MANI',50,136500 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='914' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='MANI')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BTDX',50,54600 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='914' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BTDX')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '1028','2026-04-11','1C26TKT','KIMTHONG',NULL,15834000,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1028')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BBB',20,791700 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1028' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BBB')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '1141','2026-04-21','1C26TKT','KIMTHONG',NULL,9555000,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào · Thay thế HĐ 1130 ngày 20/04' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1141')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'MANI',50,136500 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1141' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='MANI')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BTDX',50,54600 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1141' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BTDX')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '1348','2026-05-13','1C26TKT','KIMTHONG',NULL,107835000,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1348')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'MANI',150,136500 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1348' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='MANI')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BTDX',150,54600 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1348' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BTDX')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BBB',100,791700 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1348' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BBB')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '1384','2026-05-15','1C26TKT','KIMTHONG',NULL,3958500,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1384')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BBB',5,791700 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1384' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BBB')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '1523','2026-05-25','1C26TKT','KIMTHONG',NULL,3958500,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1523')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BBB',5,791700 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1523' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BBB')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '2159','2026-07-27','1C26TKT','KIMTHONG',NULL,7917000,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='2159')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BBB',10,791700 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='2159' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BBB')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '2191','2026-07-28','1C26TKT','KIMTHONG',NULL,15834000,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='2191')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BBB',20,791700 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='2191' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BBB')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '2296','2026-08-07','1C26TKT','KIMTHONG',NULL,15834000,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='2296')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BBB',20,791700 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='2296' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BBB')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '2560','2026-09-09','1C26TKT','KIMTHONG',NULL,15834000,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='2560')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BBB',20,791700 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='2560' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BBB')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '2771','2026-09-29','1C26TKT','KIMTHONG',NULL,7917000,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='2771')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BBB',10,791700 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='2771' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BBB')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '2886','2026-10-13','1C26TKT','KIMTHONG',NULL,19000800,30,'Hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='2886')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'BBB',24,791700 FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='2886' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='BBB')",
+      "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-06-02','UNC00146','KIMTHONG','tt',NULL,id,28938000,'NH: Thanh toán tiền hàng cho CÔNG TY CỔ PHẦN KIM THÔNG hóa đơn 619, 914, 1028, 1141' FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='619' AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id=invoices.id)",
+      "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-06-02','UNC00146','KIMTHONG','tt',NULL,id,9555000,'NH: Thanh toán tiền hàng cho CÔNG TY CỔ PHẦN KIM THÔNG hóa đơn 619, 914, 1028, 1141' FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='914' AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id=invoices.id)",
+      "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-06-02','UNC00146','KIMTHONG','tt',NULL,id,15834000,'NH: Thanh toán tiền hàng cho CÔNG TY CỔ PHẦN KIM THÔNG hóa đơn 619, 914, 1028, 1141' FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1028' AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id=invoices.id)",
+      "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-06-02','UNC00146','KIMTHONG','tt',NULL,id,9555000,'NH: Thanh toán tiền hàng cho CÔNG TY CỔ PHẦN KIM THÔNG hóa đơn 619, 914, 1028, 1141' FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1141' AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id=invoices.id)",
+      "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-08-12','UNC00252','KIMTHONG','tt',NULL,id,107835000,'NH: Thanh toán tiền hàng cho CÔNG TY CỔ PHẦN KIM THÔNG hóa đơn 1348' FROM invoices WHERE supplier_code='KIMTHONG' AND inv_no='1348' AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id=invoices.id)"
+    ] },
+];
+let migDone = false;
+async function runMigrations(db) {
+  if (migDone) return;
+  await db.prepare("CREATE TABLE IF NOT EXISTS _migrations (id TEXT PRIMARY KEY, at TEXT)").run();
+  const has = await db.prepare("SELECT 1 AS x FROM suppliers WHERE code='KTMED'").first();
+  if (!has) return;                       // kho còn trống: chờ nạp dữ liệu xong mới chạy
+  const done = new Set(((await db.prepare("SELECT id FROM _migrations").all()).results || []).map((r) => r.id));
+  for (const m of MIGRATIONS) {
+    if (done.has(m.id)) continue;
+    // dòng đánh dấu đứng đầu: nếu 2 yêu cầu chạy cùng lúc, yêu cầu sau bị lỗi khóa chính và không chạy lặp
+    try { await db.batch([db.prepare("INSERT INTO _migrations (id, at) VALUES (?, datetime('now'))").bind(m.id), ...m.stmts.map((x) => db.prepare(x))]); }
+    catch (e) { if (!String(e.message || e).includes("UNIQUE")) throw e; }
+  }
+  migDone = true;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -108,7 +182,7 @@ export default {
 
     const db = env.DB;
     if (!db) return json({ error: "Chưa gắn cơ sở dữ liệu D1 (binding tên DB)." }, 500);
-    try { await ensureSchema(db); } catch (e) { return json({ error: "Lỗi tạo bảng: " + (e.message || e) }, 500); }
+    try { await ensureSchema(db); await runMigrations(db); } catch (e) { return json({ error: "Lỗi cập nhật dữ liệu: " + (e.message || e) }, 500); }
 
     const path = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
     const method = request.method;
