@@ -160,6 +160,14 @@ const MIGRATIONS = [
       "INSERT INTO order_lines (order_id,product_code,qty,price) SELECT id,'REV',71,3560000 FROM orders WHERE po_no='KNK PO12' AND NOT EXISTS (SELECT 1 FROM order_lines l WHERE l.order_id=orders.id AND l.product_code='REV')",
       "UPDATE payments SET note='Cọc 50% KNK PO12 (896.730.000, gồm 71 bóng Rev = 252.760.000) · ngày và số chứng từ tạm, sửa lại theo sao kê' WHERE supplier_code='KTMED' AND type='coc' AND amount=448365000 AND po_no='KNK PO12' AND note LIKE 'Cọc KNK dồn hết vào PO12%'"
     ] },
+  { id: "2026-12-10-gop-hd98", stmts: [
+      "UPDATE payments SET invoice_id=(SELECT MIN(id) FROM invoices WHERE supplier_code='KTMED' AND inv_no='98') WHERE invoice_id IN (SELECT id FROM invoices WHERE supplier_code='KTMED' AND inv_no='98')",
+      "DELETE FROM invoice_lines WHERE invoice_id IN (SELECT id FROM invoices WHERE supplier_code='KTMED' AND inv_no='98')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT (SELECT MIN(id) FROM invoices WHERE supplier_code='KTMED' AND inv_no='98'),'ZE',60,4240000 WHERE (SELECT MIN(id) FROM invoices WHERE supplier_code='KTMED' AND inv_no='98') IS NOT NULL",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT (SELECT MIN(id) FROM invoices WHERE supplier_code='KTMED' AND inv_no='98'),'REV',100,3560000 WHERE (SELECT MIN(id) FROM invoices WHERE supplier_code='KTMED' AND inv_no='98') IS NOT NULL",
+      "UPDATE invoices SET po_no='Tự chia theo hàng', amount=610400000, note='60 Zero + 100 Rev – hàng tự chia: PO9 nhận 36 Zero + 71 Rev, PO10 nhận 24 Zero + 29 Rev; cọc trừ theo từng đơn' WHERE id=(SELECT MIN(id) FROM invoices WHERE supplier_code='KTMED' AND inv_no='98')",
+      "DELETE FROM invoices WHERE supplier_code='KTMED' AND inv_no='98' AND id<>(SELECT MIN(id) FROM invoices WHERE supplier_code='KTMED' AND inv_no='98')"
+    ] },
 ];
 let migDone = false;
 async function runMigrations(db) {

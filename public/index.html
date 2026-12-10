@@ -298,6 +298,7 @@ const api = {
 
 /* ===== TÍNH TOÁN ===== */
 let C = {};
+const AUTO_PO="Tự chia theo hàng";
 function compute(){
   const T = today();
   const sup = Object.fromEntries(DB.suppliers.map(s=>[s.code,s]));
@@ -313,23 +314,12 @@ function compute(){
     const off = p && p.price ? Number(l.price)-Number(p.price) : 0;
     (linesOf[l.invoice_id] ||= []).push({...l, amt, off: Math.abs(off)>=PRICE_TOL ? off : 0});
   }
-  // Mỗi hóa đơn trừ cọc = Giá trị HĐ × tỷ lệ cọc của đơn (tối đa bằng số cọc còn lại)
+  // Mỗi hóa đơn trừ cọc = Giá trị HĐ × tỷ lệ cọc của đơn (tối đa bằng số cọc còn lại).
+  // HĐ "Tự chia theo hàng" (po_no = AUTO_PO): trừ cọc theo đúng phần hàng trừ vào từng đơn (tính sau bước trừ đuổi).
   const used = {}, rateOf = Object.fromEntries(DB.orders.map(o=>[o.po_no, Number(o.deposit_rate ?? .5)]));
   const invs = [...DB.invoices].sort((a,b)=>(a.inv_date||"").localeCompare(b.inv_date||"")||a.id-b.id).map(i=>{
-    let ded=0;
-    if(i.po_no){ ded=Math.max(0,Math.min(Math.round(Number(i.amount)*(rateOf[i.po_no]??.5)),(deposited[i.po_no]||0)-(used[i.po_no]||0))); used[i.po_no]=(used[i.po_no]||0)+ded; }
-    const after=Number(i.amount)-ded, paid=paidInv[i.id]||0, owed=after-paid;
-    const due=addDays(i.inv_date,i.term_days);
     const lines=linesOf[i.id]||[], lineSum=lines.reduce((a,l)=>a+l.amt,0);
-    let st, cls;
-    if(owed<=0){ st=owed<0?"Trả thừa":"Đã trả xong"; cls=owed<0?"blu":"grn"; }
-    else if(due<T){ st=`Quá hạn ${diffDays(T,due)} ngày`; cls="red"; }
-    else if(diffDays(due,T)<=SOON_DAYS){ st= due===T ? "Đến hạn hôm nay" : `Còn ${diffDays(due,T)} ngày`; cls="org"; }
-    else { st="Chưa đến hạn"; cls="gry"; }
-    const pct = after>0 ? paid/after*100 : 100, part = paid>0 && owed>0;
-    const bar = pbar(pct, cls, `${pctTxt(pct)} · ${st}`, `Phải trả sau cọc ${money(after)} – đã trả ${money(paid)} (${pctTxt(pct)}) – còn nợ ${money(owed)}${part?" · đã trả 1 phần":""}`);
-    return {...i,ded,after,paid,owed,due,st,cls,pct,part,bar,overdue:cls==="red",soon:cls==="org",lines,
-            priceOff:lines.some(l=>l.off), sumOff: lines.length && Math.abs(lineSum-Number(i.amount))>=PRICE_TOL};
+    return {...i,lines,priceOff:lines.some(l=>l.off), sumOff: lines.length && Math.abs(lineSum-Number(i.amount))>=PRICE_TOL};
   });
   const invById = Object.fromEntries(invs.map(i=>[i.id,i]));
   // ---- Phân bổ số lượng hàng về vào đơn đặt hàng: TRỪ ĐUỔI ----
@@ -366,9 +356,27 @@ function compute(){
     i.allocPO=Object.entries(agg).sort((x,y)=>(poName[x[0]]?.po_date||"").localeCompare(poName[y[0]]?.po_date||"")||x[0]-y[0]).map(([id,q])=>({po:poName[id]?.po_no||"?",q,dep:Number(poName[id]?.deposit_rate??.5)>0}));
     i.outQty=out; i.allocText=i.allocPO.map(x=>x.po).join(" ");
   }
+  const ordById=Object.fromEntries(DB.orders.map(o=>[o.id,o]));
+  for(const i of invs){
+    let ded=0;
+    if(i.po_no===AUTO_PO){
+      for(const l of i.lines) for(const [id,a] of (l.alloc||[])){ const o=ordById[id], r=Number(o?.deposit_rate??.5); if(!o||!r) continue;
+        const g=Math.max(0,Math.min(Math.round(a*Number(l.price)*r),(deposited[o.po_no]||0)-(used[o.po_no]||0))); used[o.po_no]=(used[o.po_no]||0)+g; ded+=g; }
+    } else if(i.po_no){ ded=Math.max(0,Math.min(Math.round(Number(i.amount)*(rateOf[i.po_no]??.5)),(deposited[i.po_no]||0)-(used[i.po_no]||0))); used[i.po_no]=(used[i.po_no]||0)+ded; }
+    const after=Number(i.amount)-ded, paid=paidInv[i.id]||0, owed=after-paid;
+    const due=addDays(i.inv_date,i.term_days);
+    let st, cls;
+    if(owed<=0){ st=owed<0?"Trả thừa":"Đã trả xong"; cls=owed<0?"blu":"grn"; }
+    else if(due<T){ st=`Quá hạn ${diffDays(T,due)} ngày`; cls="red"; }
+    else if(diffDays(due,T)<=SOON_DAYS){ st= due===T ? "Đến hạn hôm nay" : `Còn ${diffDays(due,T)} ngày`; cls="org"; }
+    else { st="Chưa đến hạn"; cls="gry"; }
+    const pct = after>0 ? paid/after*100 : 100, part = paid>0 && owed>0;
+    const bar = pbar(pct, cls, `${pctTxt(pct)} · ${st}`, `Phải trả sau cọc ${money(after)} – đã trả ${money(paid)} (${pctTxt(pct)}) – còn nợ ${money(owed)}${part?" · đã trả 1 phần":""}`);
+    Object.assign(i,{ded,after,paid,owed,due,st,cls,pct,part,bar,overdue:cls==="red",soon:cls==="org"});
+  }
   const orders = DB.orders.map(o=>{
     const req=Math.round(Number(o.amount)*Number(o.deposit_rate??.5)), dep=deposited[o.po_no]||0, lack=Math.max(0,req-dep);
-    const dd=used[o.po_no]||0, left=dep-dd, oi=invs.filter(i=>i.po_no===o.po_no);
+    const dd=used[o.po_no]||0, left=dep-dd, oi=invs.filter(i=>i.po_no===o.po_no||(i.po_no===AUTO_PO&&i.allocPO.some(x=>x.po===o.po_no)));
     const lines=DB.order_lines.filter(l=>l.order_id===o.id).map(l=>({...l,amt:Number(l.qty)*Number(l.price)}));
     const recv={...alloc[o.id]}; if(!lines.length) for(const i of oi) for(const l of i.lines) recv[l.product_code]=(recv[l.product_code]||0)+Number(l.qty);
     const qty=lines.reduce((a,l)=>a+Number(l.qty),0), recvQty=Object.values(recv).reduce((a,b)=>a+b,0);
@@ -1462,7 +1470,7 @@ function viewStmt(){
   const from=STM.from||"0000-01-01", to=STM.to||today();
   const open = STM.from ? balanceAt(s.code,from,true) : Number(s.opening||0);
   const lines=[
-    ...C.invs.filter(i=>i.supplier_code===s.code && i.inv_date>=from && i.inv_date<=to).map(i=>({d:i.inv_date,doc:`HĐ ${i.symbol||""} ${i.inv_no}`,desc:`Mua hàng${i.lines.length?": "+i.lines.map(l=>`${prodName(l.product_code)} × ${qtyf(l.qty)}`).join("; "):""}${i.po_no?" – ĐĐH "+i.po_no:""}`,inc:Number(i.amount),dec:0})),
+    ...C.invs.filter(i=>i.supplier_code===s.code && i.inv_date>=from && i.inv_date<=to).map(i=>({d:i.inv_date,doc:`HĐ ${i.symbol||""} ${i.inv_no}`,desc:`Mua hàng${i.lines.length?": "+i.lines.map(l=>`${prodName(l.product_code)} × ${qtyf(l.qty)}`).join("; "):""}${i.po_no?" – ĐĐH "+(i.po_no===AUTO_PO?i.allocPO.map(x=>x.po+" ×"+qtyf(x.q)).join(", "):i.po_no):""}`,inc:Number(i.amount),dec:0})),
     ...DB.payments.filter(p=>p.supplier_code===s.code && p.pay_date>=from && p.pay_date<=to).map(p=>({d:p.pay_date,doc:p.doc_no||"",desc:p.type==="coc"?`Chuyển tiền cọc ĐĐH ${p.po_no||""}`:`Thanh toán ${invLabel(p.invoice_id)}`,inc:0,dec:Number(p.amount)}))
   ].sort((a,b)=>a.d.localeCompare(b.d));
   let bal=open;
@@ -1544,7 +1552,7 @@ function drawForm(){
     else if(type==="kind") input=`<select name="${k}" ${R}><option value="XHD" ${v!=="TANG"?"selected":""}>Hàng XHD (xuất hóa đơn)</option><option value="TANG" ${v==="TANG"?"selected":""}>Hàng tặng</option></select>`;
     else if(type==="type") input=`<select name="${k}" ${R}><option value="coc" ${v==="coc"?"selected":""}>Cọc theo đơn đặt hàng</option><option value="tt" ${v==="tt"?"selected":""}>Thanh toán hóa đơn</option></select>`;
     else if(type==="po"){ const list=C.orders.filter(o=>!sc||o.supplier_code===sc);
-      input=`<select name="${k}" ${t==="payments"?R:""}><option value="">${t==="invoices"?"(Không qua đơn đặt hàng)":"-- Chọn đơn --"}</option>${list.map(o=>`<option value="${esc(o.po_no)}" ${o.po_no===v?"selected":""}>${esc(o.po_no)} · ${vnDate(o.po_date)} · ${money(o.amount)}${t==="payments"?" · còn phải cọc "+money(o.lack):" · cọc chưa trừ "+money(o.left)}</option>`).join("")}</select>`; }
+      input=`<select name="${k}" ${t==="payments"?R:""}><option value="">${t==="invoices"?"(Không qua đơn đặt hàng)":"-- Chọn đơn --"}</option>${t==="invoices"?`<option value="${AUTO_PO}" ${v===AUTO_PO?"selected":""}>(Tự chia theo hàng về – 1 HĐ nhiều đơn, trừ cọc theo từng đơn)</option>`:""}${list.map(o=>`<option value="${esc(o.po_no)}" ${o.po_no===v?"selected":""}>${esc(o.po_no)} · ${vnDate(o.po_date)} · ${money(o.amount)}${t==="payments"?" · còn phải cọc "+money(o.lack):" · cọc chưa trừ "+money(o.left)}</option>`).join("")}</select>`; }
     else if(type==="inv"){ const list=C.invs.filter(i=>(!sc||i.supplier_code===sc)&&(i.owed>0||i.id==v));
       input=`<select name="${k}" ${R}><option value="">-- Chọn hóa đơn --</option>${list.map(i=>`<option value="${i.id}" ${i.id==v?"selected":""}>${esc(i.inv_no)} · ${vnDate(i.inv_date)} · còn nợ ${money(i.owed)}</option>`).join("")}</select>`; }
     else if(type==="money") input=`<input name="${k}" inputmode="numeric" ${R} value="${v===""||v===null?"":Number(v).toLocaleString("vi-VN")}">`;
