@@ -180,6 +180,15 @@ const MIGRATIONS = [
       "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '117','2026-12-12','1C26TNK','KTMED','Tự chia theo hàng',356000000,30,'100 Rev – hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KTMED' AND inv_no='117')",
       "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'REV',100,3560000 FROM invoices WHERE supplier_code='KTMED' AND inv_no='117' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='REV')"
     ] },
+  { id: "2026-12-14-hd-pandora-243", stmts: [
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '243','2026-12-11','1C26TPD','PANDORA','Tự chia theo hàng',249695000,30,'2 ống hút ĐK lớn + 5 stent + 2 ống hút ĐK nhỏ + 3 ống thông mang bóng – đúng phần còn thiếu của SL PO10 (11 cái) + 1 iNtercept 4x30 còn thiếu của SL PO8; cỡ từng loại lấy theo PO vì HĐ không ghi cỡ' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='PANDORA' AND inv_no='243')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'6F 132',2,18290000 FROM invoices WHERE supplier_code='PANDORA' AND inv_no='243' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='6F 132')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'4F',2,18290000 FROM invoices WHERE supplier_code='PANDORA' AND inv_no='243' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='4F')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'INT 4x30',3,28080000 FROM invoices WHERE supplier_code='PANDORA' AND inv_no='243' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='INT 4x30')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'INT 4x20',2,28080000 FROM invoices WHERE supplier_code='PANDORA' AND inv_no='243' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='INT 4x20')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'iNedit 125',2,12045000 FROM invoices WHERE supplier_code='PANDORA' AND inv_no='243' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='iNedit 125')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'iNedit 105',1,12045000 FROM invoices WHERE supplier_code='PANDORA' AND inv_no='243' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='iNedit 105')"
+    ] },
 ];
 let migDone = false;
 async function runMigrations(db) {
