@@ -200,6 +200,9 @@ const MIGRATIONS = [
       "INSERT INTO collections (col_date,doc_no,customer_code,sale_id,amount,note) SELECT '2026-12-14','NH 3089','KIMTHONG',(SELECT id FROM sales WHERE customer_code='KIMTHONG' AND inv_no='90'),225000000,'Sao kê NH 14/12 · NH: KIM THONG TT TIEN HANG CHO CONG TY CO PHAN PHAT TRIEN Y SINH AN DUOC HD90' WHERE NOT EXISTS (SELECT 1 FROM collections WHERE customer_code='KIMTHONG' AND doc_no='NH 3089' AND sale_id=(SELECT id FROM sales WHERE customer_code='KIMTHONG' AND inv_no='90'))",
       "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-12-12','NH 3087','KTMED','coc','KNK PO11',NULL,714462500,'Cọc lần 1: 1/2 tiền cọc KNK PO T11 (cọc 50% = 1.428.925.000) · NH: AN DUOC THANH TOAN 1/2 TIEN COC PO T11 KNK CHO KTM' WHERE NOT EXISTS (SELECT 1 FROM payments WHERE supplier_code='KTMED' AND doc_no='NH 3087')",
     ] },
+  { id: "2026-12-14-thu-kimthong-3090", stmts: [
+      "INSERT INTO collections (col_date,doc_no,customer_code,sale_id,amount,note) SELECT '2026-12-14','NH 3090','KIMTHONG',(SELECT id FROM sales WHERE customer_code='KIMTHONG' AND inv_no='90'),490000000,'Sao kê NH 14/12 · NH: KIM THONG TT TIEN HANG CHO CONG TY CO PHAN PHAT TRIEN Y SINH AN DUOC HD90' WHERE NOT EXISTS (SELECT 1 FROM collections WHERE customer_code='KIMTHONG' AND doc_no='NH 3090')",
+    ] },
 ];
 let migDone = false;
 async function runMigrations(db) {
