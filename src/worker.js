@@ -168,6 +168,18 @@ const MIGRATIONS = [
       "UPDATE invoices SET po_no='Tự chia theo hàng', amount=610400000, note='60 Zero + 100 Rev – hàng tự chia: PO9 nhận 36 Zero + 71 Rev, PO10 nhận 24 Zero + 29 Rev; cọc trừ theo từng đơn' WHERE id=(SELECT MIN(id) FROM invoices WHERE supplier_code='KTMED' AND inv_no='98')",
       "DELETE FROM invoices WHERE supplier_code='KTMED' AND inv_no='98' AND id<>(SELECT MIN(id) FROM invoices WHERE supplier_code='KTMED' AND inv_no='98')"
     ] },
+  { id: "2026-12-14-hd-ktm-112-117", stmts: [
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '112','2026-12-09','1C26TNK','KTMED','Tự chia theo hàng',1854000000,30,'103 Supraflex Cruz (không chịu thuế GTGT) – hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KTMED' AND inv_no='112')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'CZ',103,18000000 FROM invoices WHERE supplier_code='KTMED' AND inv_no='112' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='CZ')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '113','2026-12-09','1C26TNK','KTMED','Tự chia theo hàng',204300000,30,'45 Zinrai – hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KTMED' AND inv_no='113')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'ZIN',45,4540000 FROM invoices WHERE supplier_code='KTMED' AND inv_no='113' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='ZIN')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '115','2026-12-10','1C26TNK','KTMED','Tự chia theo hàng',669800000,30,'96 Zero + 71 Rev + 2 Thrombuster II – hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KTMED' AND inv_no='115')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'ZE',96,4240000 FROM invoices WHERE supplier_code='KTMED' AND inv_no='115' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='ZE')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'REV',71,3560000 FROM invoices WHERE supplier_code='KTMED' AND inv_no='115' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='REV')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'throm II',2,5000000 FROM invoices WHERE supplier_code='KTMED' AND inv_no='115' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='throm II')",
+      "INSERT INTO invoices (inv_no,inv_date,symbol,supplier_code,po_no,amount,term_days,note) SELECT '117','2026-12-12','1C26TNK','KTMED','Tự chia theo hàng',356000000,30,'100 Rev – hóa đơn gốc trong thư mục hóa đơn đầu vào' WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE supplier_code='KTMED' AND inv_no='117')",
+      "INSERT INTO invoice_lines (invoice_id,product_code,qty,price) SELECT id,'REV',100,3560000 FROM invoices WHERE supplier_code='KTMED' AND inv_no='117' AND NOT EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id=invoices.id AND l.product_code='REV')"
+    ] },
 ];
 let migDone = false;
 async function runMigrations(db) {
