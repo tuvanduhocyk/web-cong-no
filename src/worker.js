@@ -213,6 +213,15 @@ const MIGRATIONS = [
       "UPDATE collections SET sale_id=(SELECT id FROM sales WHERE customer_code='KIMTHONG' AND inv_no='95'), note='Phần thừa 20.000 của NH 3086 (11/12) – gán HĐ 95 vì NH 3095 trả HĐ 95 thiếu đúng 20.000' WHERE customer_code='KIMTHONG' AND doc_no='NH 3086' AND sale_id IS NULL AND amount=20000",
       "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-12-14','NH 3091','KTMED','coc','KNK PO11',NULL,714462500,'Cọc lần 2 (nốt): 1/2 còn lại tiền cọc KNK PO T11 · NH: AN DUOC THANH TOAN NOT TIEN COC KNK PO T11 CHO KTM' WHERE NOT EXISTS (SELECT 1 FROM payments WHERE supplier_code='KTMED' AND doc_no='NH 3091')",
     ] },
+  { id: "2026-12-15-po-smt12-cruz19-wilma38", stmts: [
+      "INSERT INTO orders (po_no,po_date,supplier_code,amount,deposit_rate,deposit_due,note,fixed) SELECT 'SMT PO12','2026-12-15','KTMED',2970000000,0.5,'2026-12-17','67 Cruz + 105 Star; cọc 50% = 1.485.000.000, hạn cọc 17/12/2026',0 WHERE NOT EXISTS (SELECT 1 FROM orders WHERE po_no='SMT PO12')",
+      "INSERT INTO order_lines (order_id,product_code,qty,price) SELECT id,'CZ',67,18000000 FROM orders WHERE po_no='SMT PO12' AND NOT EXISTS (SELECT 1 FROM order_lines l WHERE l.order_id=orders.id AND l.product_code='CZ')",
+      "INSERT INTO order_lines (order_id,product_code,qty,price) SELECT id,'STA',105,16800000 FROM orders WHERE po_no='SMT PO12' AND NOT EXISTS (SELECT 1 FROM order_lines l WHERE l.order_id=orders.id AND l.product_code='STA')",
+      "INSERT INTO orders (po_no,po_date,supplier_code,amount,deposit_rate,deposit_due,note,fixed) SELECT 'SMT PO11 hãng nợ','2026-12-15','KTMED',342000000,0.5,'2026-12-17','19 Cruz hãng còn nợ của PO11; cọc 50% = 171.000.000, hạn cọc 17/12/2026',0 WHERE NOT EXISTS (SELECT 1 FROM orders WHERE po_no='SMT PO11 hãng nợ')",
+      "INSERT INTO order_lines (order_id,product_code,qty,price) SELECT id,'CZ',19,18000000 FROM orders WHERE po_no='SMT PO11 hãng nợ' AND NOT EXISTS (SELECT 1 FROM order_lines l WHERE l.order_id=orders.id AND l.product_code='CZ')",
+      "INSERT INTO orders (po_no,po_date,supplier_code,amount,deposit_rate,deposit_due,note,fixed) SELECT 'SMT bổ sung Wilma','2026-12-15','KTMED',75240000,0.5,'2026-12-17','PO bổ sung thiếu hàng: 38 Wilma NC; cọc 50% = 37.620.000, hạn cọc 17/12/2026',0 WHERE NOT EXISTS (SELECT 1 FROM orders WHERE po_no='SMT bổ sung Wilma')",
+      "INSERT INTO order_lines (order_id,product_code,qty,price) SELECT id,'WIL NC',38,1980000 FROM orders WHERE po_no='SMT bổ sung Wilma' AND NOT EXISTS (SELECT 1 FROM order_lines l WHERE l.order_id=orders.id AND l.product_code='WIL NC')",
+    ] },
 ];
 let migDone = false;
 async function runMigrations(db) {
