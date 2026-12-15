@@ -229,6 +229,12 @@ const MIGRATIONS = [
       "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-12-15','NH 3099','KTMED','tt',NULL,(SELECT id FROM invoices WHERE supplier_code='KTMED' AND inv_no='83'),63600000,'Sao kê NH 15/12 · NH: AN DUOC THANH TOAN 3 HOA DON 71, 79, 83 CHO KTM (368.280.000)' WHERE NOT EXISTS (SELECT 1 FROM payments WHERE supplier_code='KTMED' AND doc_no='NH 3099' AND invoice_id=(SELECT id FROM invoices WHERE supplier_code='KTMED' AND inv_no='83'))",
       "INSERT INTO payments (pay_date,doc_no,supplier_code,type,po_no,invoice_id,amount,note) SELECT '2026-12-15','NH 3100','KTMED','tt',NULL,(SELECT id FROM invoices WHERE supplier_code='KTMED' AND inv_no='69'),1206000000,'Sao kê NH 15/12 · NH: AN DUOC THANH TOAN HOA DON 69 CHO KIM THONG MED' WHERE NOT EXISTS (SELECT 1 FROM payments WHERE supplier_code='KTMED' AND doc_no='NH 3100' AND invoice_id=(SELECT id FROM invoices WHERE supplier_code='KTMED' AND inv_no='69'))",
     ] },
+  { id: "2026-12-15-po-smt12-02-03", stmts: [
+      "INSERT INTO orders (po_no,po_date,supplier_code,amount,deposit_rate,deposit_due,note,fixed) SELECT 'SMT PO12-02','2026-12-15','KTMED',1314000000,0.5,'2026-12-22','73 Cruz; cọc 50% = 657.000.000, hạn cọc 22/12/2026',0 WHERE NOT EXISTS (SELECT 1 FROM orders WHERE po_no='SMT PO12-02')",
+      "INSERT INTO order_lines (order_id,product_code,qty,price) SELECT id,'CZ',73,18000000 FROM orders WHERE po_no='SMT PO12-02' AND NOT EXISTS (SELECT 1 FROM order_lines l WHERE l.order_id=orders.id AND l.product_code='CZ')",
+      "INSERT INTO orders (po_no,po_date,supplier_code,amount,deposit_rate,deposit_due,note,fixed) SELECT 'SMT PO12-03','2026-12-15','KTMED',2448000000,0.5,'2026-12-22','136 Cruz; cọc 50% = 1.224.000.000, hạn cọc 22/12/2026',0 WHERE NOT EXISTS (SELECT 1 FROM orders WHERE po_no='SMT PO12-03')",
+      "INSERT INTO order_lines (order_id,product_code,qty,price) SELECT id,'CZ',136,18000000 FROM orders WHERE po_no='SMT PO12-03' AND NOT EXISTS (SELECT 1 FROM order_lines l WHERE l.order_id=orders.id AND l.product_code='CZ')",
+    ] },
 ];
 let migDone = false;
 async function runMigrations(db) {
