@@ -161,4 +161,4 @@ CREATE TABLE IF NOT EXISTS pay_schedule (   -- các đợt thanh toán theo quý
 -- ALTER TABLE customers ADD COLUMN no_report INTEGER DEFAULT 0;
 
 -- Dòng tiền: số dư đầu (kind=sodu), khoản thu/chi dự kiến tự nhập (thu/chi), hẹn ngày khác (hen) hoặc bỏ qua (bo) cho khoản tự động (ref = inv:ID / po:ID / sale:ID)
-CREATE TABLE IF NOT EXISTS cash_items ( id INTEGER PRIMARY KEY AUTOINCREMENT, cf_date TEXT, kind TEXT NOT NULL DEFAULT 'chi', descr TEXT, amount REAL NOT NULL DEFAULT 0, ref TEXT, note TEXT );
+CREATE TABLE IF NOT EXISTS cash_items ( id INTEGER PRIMARY KEY AUTOINCREMENT, cf_date TEXT, kind TEXT NOT NULL DEFAULT 'chi', descr TEXT, party TEXT, amount REAL NOT NULL DEFAULT 0, ref TEXT, note TEXT );

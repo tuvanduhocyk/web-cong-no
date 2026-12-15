@@ -13,7 +13,7 @@ const TABLES = {
   collections: ["col_date", "doc_no", "customer_code", "sale_id", "amount", "note"],
   contracts: ["customer_code", "contract_no", "sign_date", "end_date", "decision_no", "pay_type", "term_text", "note"],
   pay_schedule: ["customer_code", "contract_no", "period_label", "used_amount", "sent_date", "due_date", "note"],
-  cash_items: ["cf_date", "kind", "descr", "amount", "ref", "note"],
+  cash_items: ["cf_date", "kind", "descr", "party", "amount", "ref", "note"],
   ar_report: ["period", "from_date", "customer_code", "contract", "label", "prep", "term_text", "target_date", "sale", "accountant", "status", "next_action", "ask_sale", "state", "bank", "note"],
 };
 const READ = [...Object.keys(TABLES), "invoice_lines", "order_lines", "sale_lines", "contract_lines"];
@@ -60,13 +60,15 @@ const SCHEMA = [
  "CREATE TABLE IF NOT EXISTS ar_report ( id INTEGER PRIMARY KEY AUTOINCREMENT, period TEXT NOT NULL, from_date TEXT, customer_code TEXT NOT NULL, contract TEXT DEFAULT '', label TEXT, prep TEXT, term_text TEXT, target_date TEXT, sale TEXT, accountant TEXT, status TEXT, next_action TEXT, ask_sale TEXT, state TEXT, bank TEXT, note TEXT )",
  "CREATE TABLE IF NOT EXISTS contracts ( id INTEGER PRIMARY KEY AUTOINCREMENT, customer_code TEXT NOT NULL, contract_no TEXT NOT NULL, sign_date TEXT, end_date TEXT, decision_no TEXT, pay_type TEXT DEFAULT 'hd', term_text TEXT, note TEXT )",
  "CREATE TABLE IF NOT EXISTS contract_lines ( id INTEGER PRIMARY KEY AUTOINCREMENT, contract_id INTEGER NOT NULL, product_code TEXT, qty REAL NOT NULL DEFAULT 0, price REAL NOT NULL DEFAULT 0 )",
- "CREATE TABLE IF NOT EXISTS cash_items ( id INTEGER PRIMARY KEY AUTOINCREMENT, cf_date TEXT, kind TEXT NOT NULL DEFAULT 'chi', descr TEXT, amount REAL NOT NULL DEFAULT 0, ref TEXT, note TEXT )",
+ "CREATE TABLE IF NOT EXISTS cash_items ( id INTEGER PRIMARY KEY AUTOINCREMENT, cf_date TEXT, kind TEXT NOT NULL DEFAULT 'chi', descr TEXT, party TEXT, amount REAL NOT NULL DEFAULT 0, ref TEXT, note TEXT )",
  "CREATE TABLE IF NOT EXISTS pay_schedule ( id INTEGER PRIMARY KEY AUTOINCREMENT, customer_code TEXT NOT NULL, contract_no TEXT NOT NULL, period_label TEXT NOT NULL, used_amount REAL NOT NULL DEFAULT 0, sent_date TEXT, due_date TEXT, note TEXT )"
 ];
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  // cột mới thêm sau khi bảng đã có trên D1 (lỗi "duplicate column" = đã có rồi, bỏ qua)
+  try { await db.prepare("ALTER TABLE cash_items ADD COLUMN party TEXT").run(); } catch (e) {}
   schemaReady = true;
 }
 

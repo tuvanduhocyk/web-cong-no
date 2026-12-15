@@ -42,6 +42,7 @@
   nav button{border:0;background:none;padding:12px 16px;font-size:14px;cursor:pointer;color:var(--mut);border-bottom:3px solid transparent;white-space:nowrap}
   nav button.on{color:var(--pri);border-bottom-color:var(--pri);font-weight:600}
   main{padding:16px 20px;margin:0 auto}
+  td[data-cf]{cursor:text} td[data-cf]:hover{background:#fffbe6}
   .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
   .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
   .kpi .l{color:var(--mut);font-size:12px}.kpi .v{font-size:22px;font-weight:600;margin-top:4px}
@@ -676,17 +677,19 @@ function cashFlow(){
   const ovr={}; for(const x of CI) if((x.kind==="hen"||x.kind==="bo")&&x.ref) ovr[x.ref]=x;
   const tags = ls => (ls||[]).map(l=>`${l.product_code||"?"} ${qtyf(l.qty)}`).join(", ");
   const cuName = c => C.cust[c]?.short || C.cust[c]?.name || c;
+  const suName = c => shortCo(C.sup[c]?.name||c) || c;
   const items=[], skipped=[], nodate=[];
   const push = it => { const o=ovr[it.ref];
     if(o&&o.kind==="bo"){ skipped.push({...it,ov:o}); return; }
-    if(o&&o.kind==="hen"&&o.cf_date){ it.ov=o; it.date=o.cf_date; if(Number(o.amount)>0&&Number(o.amount)<it.amt) it.amt=Number(o.amount); }
+    if(o&&o.kind==="hen"){ it.ov=o; if(o.descr) it.descr=o.descr; if(Number(o.amount)>0&&Number(o.amount)<it.amt) it.amt=Number(o.amount); }
+    if(it.ov&&it.ov.cf_date) it.date=it.ov.cf_date;
     else if(!it.due){ nodate.push(it); return; }
     else it.date = it.due<base ? base : it.due;
     items.push(it); };
   for(const s of C.sales) if(s.owed>0) push({ref:"sale:"+s.id, kind:"in", src:"Phải thu KH", who:cuName(s.customer_code), descr:`${cuName(s.customer_code)} trả HĐ ${s.inv_no}${s.lines.length?" ("+tags(s.lines)+")":""}`, due:s.due||"", amt:s.owed, st:s.st, cls:s.cls});
-  for(const i of C.invs) if(i.owed>0) push({ref:"inv:"+i.id, kind:"out", src:"Trả HĐ NCC", who:i.supplier_code, descr:`Trả HĐ ${i.inv_no} ${i.supplier_code}${i.lines.length?" ("+tags(i.lines)+")":""}`, due:i.due||"", amt:i.owed, st:i.overdue?`Quá hạn ${diffDays(T,i.due)} ngày`:"", cls:i.overdue?"red":""});
-  for(const o of C.orders) if(o.lack>0) push({ref:"po:"+o.id, kind:"out", src:"Cọc ĐĐH", who:o.supplier_code, descr:`Cọc ${o.po_no}${o.lines.length?" ("+tags(o.lines)+")":""}`, due:o.depDue||"", amt:o.lack, st:o.depOver?`Quá hạn cọc ${diffDays(T,o.depDue)} ngày`:"", cls:o.depOver?"red":""});
-  for(const x of CI) if((x.kind==="thu"||x.kind==="chi") && x.cf_date && (!sodu||x.cf_date>=start)) items.push({man:x, ref:"", kind:x.kind==="thu"?"in":"out", src:x.kind==="thu"?"Thu khác":"Chi khác", who:"", descr:x.descr||"", due:x.cf_date, date:x.cf_date, amt:Number(x.amount)||0, st:"", cls:""});
+  for(const i of C.invs) if(i.owed>0) push({ref:"inv:"+i.id, kind:"out", src:"Trả HĐ NCC", who:suName(i.supplier_code), descr:`Trả HĐ ${i.inv_no} ${i.supplier_code}${i.lines.length?" ("+tags(i.lines)+")":""}`, due:i.due||"", amt:i.owed, st:i.overdue?`Quá hạn ${diffDays(T,i.due)} ngày`:"", cls:i.overdue?"red":""});
+  for(const o of C.orders) if(o.lack>0) push({ref:"po:"+o.id, kind:"out", src:"Cọc ĐĐH", who:suName(o.supplier_code), descr:`Cọc ${o.po_no}${o.lines.length?" ("+tags(o.lines)+")":""}`, due:o.depDue||"", amt:o.lack, st:o.depOver?`Quá hạn cọc ${diffDays(T,o.depDue)} ngày`:"", cls:o.depOver?"red":""});
+  for(const x of CI) if((x.kind==="thu"||x.kind==="chi") && x.cf_date && (!sodu||x.cf_date>=start)) items.push({man:x, ref:"", kind:x.kind==="thu"?"in":"out", src:x.kind==="thu"?"Thu khác":"Chi khác", who:x.party||"", descr:x.descr||"", due:x.cf_date, date:x.cf_date, amt:Number(x.amount)||0, st:"", cls:""});
   items.sort((a,b)=>a.date.localeCompare(b.date) || (a.kind===b.kind?0:a.kind==="in"?-1:1) || (a.due||"").localeCompare(b.due||""));
   let bal = sodu ? Number(sodu.amount) : 0, min={v:bal,d:start};
   for(const it of items){ bal += it.kind==="in"?it.amt:-it.amt; it.bal=bal; if(bal<min.v) min={v:bal,d:it.date}; }
@@ -701,7 +704,7 @@ function viewCash(){
   const act = it => it.man ? `<button type="button" class="btn sm o" data-e="cash_items:${it.man.id}">Sửa</button> <button type="button" class="btn sm del" data-d="cash_items:${it.man.id}">Xóa</button>`
     : `<button type="button" class="btn sm o" data-cfhen="${it.ref}">Đổi ngày</button> <button type="button" class="btn sm o" data-cfbo="${it.ref}" title="Không tính khoản này vào dòng tiền">Bỏ qua</button>${it.ov?` <button type="button" class="btn sm del" data-d="cash_items:${it.ov.id}" title="Xóa ngày hẹn, quay về theo hạn gốc">Bỏ hẹn</button>`:""}`;
   const srcB = it => `<span class="b ${it.kind==="in"?"grn":it.src==="Cọc ĐĐH"?"blu":it.man?"gry":"org"}">${esc(it.src)}</span>`;
-  const note = it => [it.ov?`Hẹn ${vnDate(it.date)} (hạn gốc ${vnDate(it.due)||"chưa có"})${it.ov.note?" · "+esc(it.ov.note):""}`:"", it.st&&!it.ov?`<span class="b ${it.cls||"gry"}">${esc(it.st)}</span>`:"", it.man&&it.man.note?esc(it.man.note):""].filter(Boolean).join(" ");
+  const note = it => [it.ov&&it.ov.cf_date&&it.ov.cf_date!==it.due?`<small style="color:var(--mut)">Hẹn ${vnDate(it.date)} (hạn gốc ${vnDate(it.due)||"chưa có"})</small>`:"", it.st&&!(it.ov&&it.ov.cf_date)?`<span class="b ${it.cls||"gry"}">${esc(it.st)}</span>`:"", it.ov&&it.ov.note?esc(it.ov.note):"", it.man&&it.man.note?esc(it.man.note):""].filter(Boolean).join(" ");
   const sub = (title, list, btn) => !list.length ? "" : `<h3 style="margin:22px 0 8px">${title} (${list.length} khoản)</h3><div class="card"><table class="rz"><thead><tr><th>Diễn giải</th><th>Loại</th><th>Hạn gốc</th><th class="n">Số tiền</th><th>Ghi chú</th><th></th></tr></thead><tbody>${list.map(it=>`<tr><td>${esc(it.descr)}</td><td>${srcB(it)}</td><td>${vnDate(it.due)}</td><td class="n">${money(it.amt)}</td><td>${it.ov?.note?esc(it.ov.note):esc(it.st||"")}</td><td class="noprint">${btn(it)}</td></tr>`).join("")}</tbody></table></div>`;
   return `
   <div class="kpis">
@@ -715,16 +718,54 @@ function viewCash(){
     <label style="margin-left:8px">Xem đến ngày <input type="date" id="cfto" value="${CFTO}"></label>
     <button class="btn o" id="cfsodu">Cập nhật số dư đầu</button>
     <span class="sp"></span><button class="btn o" id="cfaddthu">+ Khoản thu dự kiến</button> <button class="btn" id="cfaddchi">+ Khoản chi dự kiến</button></div>
-  <div class="card"><table class="rz"><thead><tr><th>Ngày dự kiến</th><th>Diễn giải</th><th>Loại</th><th>Hạn gốc</th><th class="n">Tiền thu vào</th><th class="n">Tiền chi ra</th><th class="n">Số dư dự kiến</th><th>Ghi chú</th><th></th></tr></thead>
-  <tbody><tr style="background:#f4f7fb"><td>${vnDate(F.start)}</td><td><b>Số dư đầu</b>${F.sodu?.note?` <small style="color:var(--mut)">${esc(F.sodu.note)}</small>`:""}</td><td></td><td></td><td class="n"></td><td class="n"></td><td class="n"><b>${money(F.sodu?F.sodu.amount:0)}</b></td><td>${F.sodu?"":"Bấm “Cập nhật số dư đầu” để nhập số dư ngân hàng"}</td><td class="noprint">${F.sodu?`<button type="button" class="btn sm o" data-e="cash_items:${F.sodu.id}">Sửa</button>`:""}</td></tr>
-  ${rows.map(it=>`<tr><td>${vnDate(it.date)}</td><td>${esc(it.descr)}</td><td>${srcB(it)}</td><td>${vnDate(it.due)}</td>
-    <td class="n">${it.kind==="in"?money(it.amt):""}</td><td class="n">${it.kind==="out"?money(it.amt):""}</td><td class="n ${it.bal<0?"neg":""}"><b>${money(it.bal)}</b></td><td>${note(it)}</td><td class="noprint" style="white-space:nowrap">${act(it)}</td></tr>`).join("")||`<tr><td colspan="9" class="empty">Không có khoản thu/chi nào</td></tr>`}</tbody>
-  <tfoot><tr><td colspan="4">TỔNG (${rows.length} khoản)</td><td class="n">${money(tin)}</td><td class="n">${money(tout)}</td><td class="n">${money(endBal)}</td><td colspan="2"></td></tr></tfoot></table></div>
-  <p class="hint">Tự lấy từ web: <b>hóa đơn bán còn phải thu</b> (theo hạn thanh toán), <b>hóa đơn NCC còn phải trả</b> (theo hạn) và <b>cọc ĐĐH còn thiếu</b> (theo hạn cọc). Khoản đã quá hạn được xếp vào ngày ${vnDate(F.base)}. Khi nhập thanh toán/thu tiền ở các tab khác, khoản đó tự giảm hoặc biến mất. Bấm “Đổi ngày” để hẹn ngày dự kiến khác (có thể ghi số tiền nếu chỉ trả một phần), “Bỏ qua” nếu không muốn tính. Các khoản khác (lương, thuê nhà, cọc PO chưa đặt…) thêm bằng nút “+ Khoản thu/chi dự kiến”.</p>
+  <div class="card"><table class="rz"><thead><tr><th>Ngày dự kiến</th><th>Diễn giải</th><th>Nhà cung cấp / Khách hàng</th><th>Loại</th><th>Hạn gốc</th><th class="n">Tiền thu vào</th><th class="n">Tiền chi ra</th><th class="n">Số dư dự kiến</th><th>Ghi chú</th><th></th></tr></thead>
+  <tbody><tr style="background:#f4f7fb"><td>${vnDate(F.start)}</td><td><b>Số dư đầu</b>${F.sodu?.note?` <small style="color:var(--mut)">${esc(F.sodu.note)}</small>`:""}</td><td></td><td></td><td></td><td class="n"></td><td class="n"></td><td class="n"><b>${money(F.sodu?F.sodu.amount:0)}</b></td><td>${F.sodu?"":"Bấm “Cập nhật số dư đầu” để nhập số dư ngân hàng"}</td><td class="noprint">${F.sodu?`<button type="button" class="btn sm o" data-e="cash_items:${F.sodu.id}">Sửa</button>`:""}</td></tr>
+  ${rows.map(it=>{ const k=it.man?`m:${it.man.id}`:`a:${it.ref}`, ed=f=>` data-cf="${f}" data-k="${k}" title="Bấm đúp để sửa"`, lk=` title="Lấy từ ${it.kind==="in"?"tab Hóa đơn bán":it.src==="Cọc ĐĐH"?"tab Đơn đặt hàng":"tab Hóa đơn"} – sửa ở đó"`;
+    return `<tr><td${ed("cf_date")}>${vnDate(it.date)}</td><td${ed("descr")}>${esc(it.descr)}</td><td${it.man?ed("party"):lk}>${esc(it.who)}</td><td>${srcB(it)}</td><td>${vnDate(it.due)}</td>
+    <td class="n"${it.man&&it.kind==="in"?ed("amount"):it.kind==="in"?lk:""}>${it.kind==="in"?money(it.amt):""}</td><td class="n"${it.man&&it.kind==="out"?ed("amount"):it.kind==="out"?lk:""}>${it.kind==="out"?money(it.amt):""}</td><td class="n ${it.bal<0?"neg":""}"><b>${money(it.bal)}</b></td><td${ed("note")}>${note(it)}</td><td class="noprint" style="white-space:nowrap">${act(it)}</td></tr>`; }).join("")||`<tr><td colspan="10" class="empty">Không có khoản thu/chi nào</td></tr>`}</tbody>
+  <tfoot><tr><td colspan="5">TỔNG (${rows.length} khoản)</td><td class="n">${money(tin)}</td><td class="n">${money(tout)}</td><td class="n">${money(endBal)}</td><td colspan="2"></td></tr></tfoot></table></div>
+  <p class="hint"><b>Bấm đúp</b> vào ô Ngày dự kiến, Diễn giải, Ghi chú để sửa ngay (khoản tự nhập sửa được cả Nhà cung cấp / Khách hàng và Số tiền; số tiền và đối tượng của khoản lấy từ hóa đơn/ĐĐH thì sửa ở tab gốc). Enter để lưu, Esc để hủy. Tự lấy từ web: <b>hóa đơn bán còn phải thu</b> (theo hạn thanh toán), <b>hóa đơn NCC còn phải trả</b> (theo hạn) và <b>cọc ĐĐH còn thiếu</b> (theo hạn cọc). Khoản đã quá hạn được xếp vào ngày ${vnDate(F.base)}. Khi nhập thanh toán/thu tiền ở các tab khác, khoản đó tự giảm hoặc biến mất. Bấm “Đổi ngày” để hẹn ngày dự kiến khác (có thể ghi số tiền nếu chỉ trả một phần), “Bỏ qua” nếu không muốn tính. Các khoản khác (lương, thuê nhà, cọc PO chưa đặt…) thêm bằng nút “+ Khoản thu/chi dự kiến”.</p>
   ${sub("Khoản phải thu chưa có ngày thanh toán", F.nodate, it=>`<button type="button" class="btn sm o" data-cfhen="${it.ref}">Hẹn ngày</button>`)}
   ${sub("Khoản đã bỏ qua", F.skipped, it=>`<button type="button" class="btn sm o" data-d="cash_items:${it.ov.id}">Tính lại</button>`)}`;
 }
+const shortCo = n => String(n||"").replace(/^CÔNG TY\s+(CỔ PHẦN|CP|TNHH)(\s+MỘT THÀNH VIÊN|\s+HAI THÀNH VIÊN TRỞ LÊN)?\s*/i,"");
+function cfSave(k,f,val){
+  const CI=DB.cash_items||[];
+  if(k.startsWith("m:")){ const x=CI.find(r=>r.id==k.slice(2)); if(!x) return Promise.resolve();
+    return api.save("cash_items",{id:x.id,cf_date:x.cf_date,kind:x.kind,descr:x.descr,party:x.party,amount:x.amount,ref:x.ref,note:x.note,[f]:val}); }
+  const ref=k.slice(2), ex=CI.find(r=>r.ref===ref&&r.kind==="hen");
+  const base=ex?{id:ex.id,cf_date:ex.cf_date,kind:"hen",descr:ex.descr,party:ex.party,amount:ex.amount||0,ref,note:ex.note}:{cf_date:"",kind:"hen",descr:"",party:"",amount:0,ref,note:""};
+  return api.save("cash_items",{...base,[f]:val});
+}
+function cfStartEdit(td){
+  if(td.querySelector("input")) return;
+  const f=td.dataset.cf, k=td.dataset.k, F=cashFlow(), it=F.items.find(x=>(x.man?`m:${x.man.id}`:`a:${x.ref}`)===k); if(!it) return;
+  const cur = f==="cf_date"?it.date : f==="descr"?it.descr : f==="party"?(it.man?.party||"") : f==="amount"?it.amt : ((it.man?it.man.note:it.ov?.note)||"");
+  const inp=document.createElement("input");
+  inp.type = f==="cf_date"?"date":"text"; if(f==="amount"){ inp.inputMode="numeric"; inp.style.textAlign="right"; }
+  inp.value = f==="amount"?Number(cur).toLocaleString("vi-VN"):cur; inp.style.width="100%"; inp.style.minWidth=f==="cf_date"?"130px":"120px";
+  if(f==="party"){ inp.setAttribute("list","cfparty"); }
+  if(f==="amount") inp.addEventListener("input",()=>{const n=parseMoney(inp.value);inp.value=n?n.toLocaleString("vi-VN"):"";});
+  const old=td.innerHTML; let done=false;
+  const finish=async save=>{ if(done) return;
+    let v=inp.value.trim(); if(f==="amount") v=parseMoney(v);
+    if(save && f==="amount" && !(v>0)){ toast("Số tiền phải lớn hơn 0"); return; }
+    if(save && f==="cf_date" && !v){ toast("Cần chọn ngày"); return; }
+    done=true;
+    if(!save || String(v)===String(cur)){ td.innerHTML=old; return; }
+    try{ await cfSave(k,f,v); toast("Đã lưu"); render(); }catch(e){ toast(e.message); td.innerHTML=old; } };
+  inp.addEventListener("keydown",e=>{ if(e.key==="Enter"){e.preventDefault();finish(true);} if(e.key==="Escape"){ e.preventDefault(); finish(false); } });
+  if(f==="cf_date"){ inp.addEventListener("change",()=>{ if(inp.value) finish(true); });
+    const out=e=>{ if(done){ document.removeEventListener("mousedown",out,true); return; } if(!td.contains(e.target)){ document.removeEventListener("mousedown",out,true); finish(true); } };
+    setTimeout(()=>document.addEventListener("mousedown",out,true),0); }
+  else inp.addEventListener("blur",()=>setTimeout(()=>{ if(!done) finish(true); },150));
+  td.innerHTML=""; td.appendChild(inp);
+  if(f==="party"){ const dl=document.createElement("datalist"); dl.id="cfparty";
+    dl.innerHTML=[...new Set([...DB.suppliers.map(s=>shortCo(s.name||s.code)),...DB.customers.map(c=>c.short||c.name)])].map(n=>`<option value="${esc(n)}">`).join(""); td.appendChild(dl); }
+  inp.focus(); if(f==="cf_date"){ if(inp.showPicker) try{ inp.showPicker(); }catch(e){} } else inp.select();
+}
 function bindCash(on){
+  document.querySelectorAll("td[data-cf]").forEach(td=>td.addEventListener("dblclick",()=>cfStartEdit(td)));
   on("#cfto","change",e=>{CFTO=e.target.value;render();});
   on("#cfaddthu","click",()=>openForm("cash_items",null,{kind:"thu",cf_date:today()}));
   on("#cfaddchi","click",()=>openForm("cash_items",null,{kind:"chi",cf_date:today()}));
@@ -733,7 +774,7 @@ function bindCash(on){
   document.querySelectorAll("[data-cfhen]").forEach(b=>b.onclick=()=>{ const it=find(b.dataset.cfhen); const ex=(DB.cash_items||[]).find(x=>x.ref===b.dataset.cfhen&&x.kind==="hen");
     openForm("cash_items",ex,{kind:"hen",ref:b.dataset.cfhen,descr:it?it.descr:"",cf_date:it?.date||today(),amount:""}); });
   document.querySelectorAll("[data-cfbo]").forEach(b=>b.onclick=async()=>{ const it=find(b.dataset.cfbo); const ex=(DB.cash_items||[]).find(x=>x.ref===b.dataset.cfbo);
-    try{ await api.save("cash_items",{...(ex?{id:ex.id}:{}),cf_date:"",kind:"bo",descr:it?it.descr:"",amount:0,ref:b.dataset.cfbo,note:""}); toast("Đã bỏ qua khoản này"); render(); }catch(e){ toast(e.message); } });
+    try{ await api.save("cash_items",{...(ex?{id:ex.id}:{}),cf_date:"",kind:"bo",descr:it?it.descr:"",party:"",amount:0,ref:b.dataset.cfbo,note:""}); toast("Đã bỏ qua khoản này"); render(); }catch(e){ toast(e.message); } });
 }
 
 function viewSum(){
@@ -1578,7 +1619,7 @@ const FORMS = {
   collections:{title:"khoản thu",f:[["col_date","Ngày thu","date",1],["doc_no","Số chứng từ","text"],["customer_code","Khách hàng","cust",1,"w"],["sale_id","Thu cho hóa đơn","sale","","w"],["amount","Số tiền","money",1],["note","Ghi chú","text","","w"]]},
   contracts:{title:"hợp đồng",f:[["customer_code","Khách hàng (viện)","cust",1,"w"],["contract_no","Số hợp đồng (ghi giống ô Hợp đồng trên hóa đơn bán)","text",1,"w"],["sign_date","Ngày ký","date"],["end_date","Ngày kết thúc","date"],["decision_no","Số QĐ trúng thầu","text"],["pay_type","Cách thanh toán","paytype",1],["term_text","Thời hạn thanh toán (ghi chú, vd 150 ngày từ ngày thanh lý)","text","","w"],["lines","","lines"],["note","Ghi chú","text","","w"]]},
   pay_schedule:{title:"đợt thanh toán theo quý",f:[["customer_code","Khách hàng (viện)","cust",1,"w"],["contract_no","Số hợp đồng","text",1,"w"],["period_label","Kỳ (vd Quý III/2026)","text",1],["used_amount","Giá trị viện đã dùng trong kỳ (gồm VAT)","money",1],["sent_date","Ngày gửi đối chiếu","date"],["due_date","Hạn thanh toán","date"],["note","Ghi chú","text","","w"]]},
-  cash_items:{title:"khoản dòng tiền",f:[["kind","Loại","cfkind",1],["cf_date","Ngày dự kiến","date",1],["descr","Diễn giải","text",1,"w"],["amount","Số tiền","money"],["note","Ghi chú","text","","w"]]},
+  cash_items:{title:"khoản dòng tiền",f:[["kind","Loại","cfkind",1],["cf_date","Ngày dự kiến","date",1],["descr","Diễn giải","text",1,"w"],["party","Nhà cung cấp / Khách hàng","text","","w"],["amount","Số tiền","money"],["note","Ghi chú","text","","w"]]},
   payments:{title:"thanh toán",f:[["pay_date","Ngày chi","date",1],["doc_no","Số chứng từ (UNC/PC)","text"],["supplier_code","Nhà cung cấp","sup",1,"w"],["type","Loại","type",1],["po_no","Cọc cho đơn đặt hàng","po",1,"w"],["invoice_id","Thanh toán cho hóa đơn","inv",1,"w"],["amount","Số tiền","money",1],["note","Ghi chú","text"]]}
 };
 const DEF = {contracts:{pay_type:"hd"},customers:{term_days:90,opening:0},sales:{inv_date:today()},collections:{col_date:today()},receipts:{rec_date:today(),kind:"XHD"},orders:{po_date:today(),deposit_rate:.5},invoices:{inv_date:today(),term_days:30},payments:{pay_date:today(),type:"coc"},suppliers:{opening:0},products:{}};
