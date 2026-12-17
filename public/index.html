@@ -822,7 +822,7 @@ function viewOrders(){
   // Khi lọc 1 mặt hàng: SL đặt / đã xuất / còn lại chỉ tính mặt hàng đó
   const fq = o => { if(!FP) return {qty:o.qty, recv:o.recvQty, rem:o.remainQty, rcv:o.rcvQty};
     const od=o.lines.filter(l=>l.product_code===FP).reduce((a,l)=>a+Number(l.qty),0), rc=o.recv[FP]||0; return {qty:od, recv:rc, rem:od-rc, rcv:o.rcv[FP]||0}; };
-  const rows=C.orders.filter(o=>match(o,["po_no","note"]) && (!FP||o.lines.some(l=>l.product_code===FP)||o.recv[FP]) && (!FB||o.brands.has(FB))).sort((a,b)=>(b.po_date||"").localeCompare(a.po_date||""));
+  const rows=C.orders.filter(o=>match(o,["po_no","note"]) && (!FP||o.lines.some(l=>l.product_code===FP)||o.recv[FP]) && (!FB||o.brands.has(FB))).sort((a,b)=>(b.depDue||b.po_date||"").localeCompare(a.depDue||a.po_date||"")||(b.po_date||"").localeCompare(a.po_date||"")||b.id-a.id);
   // SL đã xuất HĐ theo mặt hàng (theo thứ tự các dòng của đơn, mặt hàng ngoài đơn xếp sau)
   const recvTags = o => { const ks=[...new Set([...o.lines.map(l=>l.product_code), ...Object.keys(o.recv)])].filter(c=>o.recv[c] && (!FP||c===FP));
     return ks.length ? `<span class="tags">`+ks.map(c=>{ const od=o.lines.filter(l=>l.product_code===c).reduce((a,l)=>a+Number(l.qty),0);
