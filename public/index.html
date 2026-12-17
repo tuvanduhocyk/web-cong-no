@@ -656,6 +656,20 @@ function poCell(i){
 const fpOnly = () => FP && (TAB==="orders"||TAB==="invoices");
 const itemTags = lines0 => { const lines = fpOnly() ? lines0.filter(l=>l.product_code===FP) : lines0; return !lines.length ? "" : `<span class="tags">`+lines.map(l=>`<span class="tag ${FP&&l.product_code===FP?"hit":""}" title="${esc(prodName(l.product_code))} · ${qtyf(l.qty)} × ${money(l.price)}">${esc(l.product_code||"?")} ×${qtyf(l.qty)}</span>`).join("")+`</span>`; };
 
+// Nút Quay lại của trình duyệt: mỗi lần đổi trang/tab/lọc mặt hàng thì ghi 1 bước lịch sử, bấm Quay lại sẽ về đúng tab trước
+let NAV_KEY=null, NAV_RESTORING=false;
+const navState = () => ({m:MODE,t:TAB,fp:FP,fs:FS,fst:FST,fb:FB,fc:FC,q:Q,y:window.scrollY});
+function navRecord(){
+  const st=navState(), key=[st.m,st.t,st.fp,st.fst].join("|");
+  if(NAV_RESTORING){ NAV_RESTORING=false; NAV_KEY=key; return; }
+  if(NAV_KEY===null){ history.replaceState(st,""); NAV_KEY=key; return; }
+  if(key!==NAV_KEY){ const cur=history.state; if(cur) history.replaceState({...cur,y:NAV_Y},""); history.pushState(st,""); NAV_KEY=key; }
+  else history.replaceState({...st,y:history.state?.y??0},"");
+}
+let NAV_Y=0; window.addEventListener("scroll",()=>{ NAV_Y=window.scrollY; },{passive:true});
+window.addEventListener("popstate",e=>{ const st=e.state; if(!st) return;
+  MODE=st.m; TAB=st.t; FP=st.fp||""; FS=st.fs||""; FST=st.fst||""; FB=st.fb||""; FC=st.fc||""; Q=st.q||""; store.set("ui_mode",MODE);
+  NAV_RESTORING=true; render(); setTimeout(()=>window.scrollTo(0,st.y||0),0); });
 function render(){
   compute();
   if(MODE==="ar" && !TAB.startsWith("ar_")) TAB="ar_sum"; if(MODE==="ap" && (TAB.startsWith("ar_")||TAB==="cf")) TAB="sum"; if(MODE==="cf") TAB="cf";
@@ -664,7 +678,7 @@ function render(){
   { const h=document.getElementById("apptitle"); if(h) h.textContent = MODE==="ar" ? "Theo dõi công nợ phải thu khách hàng" : MODE==="cf" ? "Dòng tiền dự kiến" : "Theo dõi công nợ nhà cung cấp"; const u=document.getElementById("appsub"); if(u) u.textContent = MODE==="ar" ? "Hóa đơn bán · hạn thanh toán · tiền đã thu · tuổi nợ" : MODE==="cf" ? "Các khoản sẽ thu và sẽ chi theo ngày · số dư tài khoản dự kiến" : "Cọc theo đơn đặt hàng · trừ cọc vào hóa đơn · thanh toán phần còn lại"; }
   const v=$("#view");
   v.innerHTML = ({sum:viewSum,orders:viewOrders,invoices:viewInvoices,payments:viewPayments,products:viewProducts,receipts:viewReceipts,ar_sum:viewArSum,ar_sales:viewArSales,ar_cols:viewArCols,ar_cust:viewArCust,ar_stmt:viewArStmt,ar_rep:viewArRep,ar_contracts:viewArContracts,suppliers:viewSuppliers,stmt:viewStmt,cf:viewCash})[TAB]();
-  setupResize(); setupColFilters(); bindView(); addExportButton();
+  setupResize(); setupColFilters(); bindView(); addExportButton(); navRecord();
 }
 
 /* ===== DÒNG TIỀN ===== */
